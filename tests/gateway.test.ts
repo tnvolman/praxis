@@ -129,10 +129,31 @@ describe('gateway: authentication', () => {
     expect(Object.keys(body).sort()).toEqual(['ok', 'uptimeMs']);
   });
 
+  it('serves the Control UI HTML shell without a Bearer token', async () => {
+    // The launcher opens /ui#token=…; the fragment never reaches the server.
+    // The shell must load unauthenticated so JS can read the hash and then
+    // send Authorization: Bearer on API calls.
+    const r = await fetch(base + '/ui');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/text\/html/);
+    const html = await r.text();
+    expect(html).toMatch(/<!doctype html>/i);
+    expect(html).not.toContain(token);
+  });
+
   it('rejects a request with no token', async () => {
     const r = await fetch(base + '/status');
     expect(r.status).toBe(401);
     expect(r.headers.get('www-authenticate')).toMatch(/Bearer/);
+  });
+
+  it('still requires a token on chat even though /ui does not', async () => {
+    const r = await fetch(base + '/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hi' }),
+    });
+    expect(r.status).toBe(401);
   });
 
   it('rejects a wrong token', async () => {
@@ -198,6 +219,13 @@ describe('gateway: DNS rebinding and origin', () => {
     expect(body.error).toMatch(/rebinding/i);
   });
 
+  it('refuses a forged Host header on the unauthenticated /ui shell', async () => {
+    const r = await rawRequest('evil.example', '/ui');
+    expect(r.status).toBe(421);
+    const body = JSON.parse(r.body) as { code: string };
+    expect(body.code).toBe('bad_host');
+  });
+
   it('accepts literal loopback Host values', async () => {
     for (const h of ['127.0.0.1', `127.0.0.1:${new URL(base).port}`]) {
       const r = await rawRequest(h);
@@ -254,7 +282,8 @@ describe('gateway: routes', () => {
   });
 
   it('serves the Control UI under a restrictive CSP', async () => {
-    const r = await call('/ui');
+    // Bearer is optional for the shell; assert the unauthenticated path.
+    const r = await fetch(base + '/ui');
     expect(r.status).toBe(200);
     const csp = r.headers.get('content-security-policy') ?? '';
     expect(csp).toMatch(/default-src 'none'/);
