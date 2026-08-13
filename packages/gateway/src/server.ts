@@ -1,9 +1,10 @@
 /**
  * The gateway: local control plane.
  *
- * A loopback HTTP daemon that fronts the kernel. Every route is authenticated,
- * every state-changing route requires a role, and every request passes the
- * rebinding guard before any handler runs.
+ * A loopback HTTP daemon that fronts the kernel. Every request except GET
+ * /health passes the rebinding guard. GET /health and GET /ui are
+ * unauthenticated (they disclose nothing secret). Every other route requires
+ * a bearer token, and every state-changing route requires a role.
  *
  * Routes:
  *   GET  /health                 unauthenticated liveness (no data disclosed)
@@ -25,7 +26,7 @@
  *   POST /devices/:id/revoke     revoke one (owner)
  *   POST /panic                  freeze all effectors (operator)
  *   POST /unpanic                resume (owner)
- *   GET  /ui                     Control UI
+ *   GET  /ui                     Control UI HTML shell (unauthenticated)
  */
 
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
@@ -141,20 +142,30 @@ export class Gateway {
         return this.json(res, 200, d);
       }
 
+      /*
+       * Control UI HTML shell. The launcher puts the token in the URL hash
+       * (`/ui#token=…`), which the browser never sends to the server. The page
+       * reads it, strips the fragment, and attaches Authorization: Bearer on
+       * subsequent API calls. That bootstrap only works if the shell itself
+       * is served without a Bearer requirement. Same class as /health: no
+       * secrets in the document. The rebinding guard still applies.
+       */
+      if (path === '/ui' && req.method === 'GET') {
+        this.deps.auth.assertNotRebound(req);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
+                             'x-content-type-options': 'nosniff',
+                             'content-security-policy':
+                               "default-src 'none'; style-src 'unsafe-inline'; " +
+                               "script-src 'unsafe-inline'; connect-src 'self'",
+                             'cache-control': 'no-store' });
+        res.end(renderControlUi());
+        return;
+      }
+
       // Everything else: rebinding guard, then token.
       const ctx = this.deps.auth.authenticate(req);
 
       switch (`${req.method} ${path}`) {
-        case 'GET /ui':
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8',
-                               'x-content-type-options': 'nosniff',
-                               'content-security-policy':
-                                 "default-src 'none'; style-src 'unsafe-inline'; " +
-                                 "script-src 'unsafe-inline'; connect-src 'self'",
-                               'cache-control': 'no-store' });
-          res.end(renderControlUi());
-          return;
-
         case 'GET /status':
           return this.json(res, 200, await this.deps.status());
 
