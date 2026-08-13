@@ -141,7 +141,7 @@ export function renderControlUi(): string {
   var token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
   if (token) history.replaceState(null, '', location.pathname);
 
-  var lastSeq = 0, es = null;
+  var lastSeq = 0, sseAbort = null, sseTimer = null, sseBackoffMs = 2000;
   var $ = function (id) { return document.getElementById(id); };
 
   function api(path, opts) {
@@ -178,28 +178,86 @@ export function renderControlUi(): string {
     log.scrollTop = log.scrollHeight;
   }
 
+  // Native EventSource cannot set Authorization headers, and GET /events
+  // requires Bearer like every other API. fetch() can. The wire format is
+  // still text/event-stream; we parse it and reconnect with backoff.
   function connect() {
-    if (es) es.close();
-    es = new EventSource('/events?lastEventId=' + lastSeq + '&_=' + Date.now());
+    if (sseTimer) { clearTimeout(sseTimer); sseTimer = null; }
+    if (sseAbort) sseAbort.abort();
+    var ac = new AbortController();
+    sseAbort = ac;
 
-    es.addEventListener('open', function () {
-      $('conn').className = 'dot ok';
-      $('sub').textContent = 'connected';
-    });
-    es.addEventListener('fragment', function (e) {
-      var f = JSON.parse(e.data);
-      lastSeq = Math.max(lastSeq, f.seq);
-      frag(f.kind, f.body, f.kind === 'text' ? '' : f.kind.replace(/_/g, ' '));
-    });
-    es.addEventListener('presence', function (e) {
-      $('sub').textContent = JSON.parse(e.data).state === 'typing' ? 'thinking…' : 'connected';
-    });
-    es.addEventListener('error', function () {
-      $('conn').className = 'dot fail';
-      $('sub').textContent = 'reconnecting…';
-      // EventSource retries on its own; Last-Event-ID resumes from lastSeq so
-      // nothing produced during the outage is lost.
-    });
+    var headers = {
+      'authorization': 'Bearer ' + token,
+      'accept': 'text/event-stream'
+    };
+    // Resume from the last outbox seq so fragments produced while we were
+    // down are not lost. Header, not query: EventSource's Last-Event-ID.
+    if (lastSeq > 0) headers['last-event-id'] = String(lastSeq);
+
+    fetch('/events', { headers: headers, signal: ac.signal, cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('sse ' + r.status);
+        if (!r.body) throw new Error('sse empty');
+        $('conn').className = 'dot ok';
+        $('sub').textContent = 'connected';
+        sseBackoffMs = 2000;
+        return consumeSse(r.body);
+      })
+      .then(function () { throw new Error('sse closed'); })
+      .catch(function () {
+        if (ac.signal.aborted) return;
+        $('conn').className = 'dot fail';
+        $('sub').textContent = 'reconnecting…';
+        sseTimer = setTimeout(connect, sseBackoffMs);
+        sseBackoffMs = Math.min(sseBackoffMs * 2, 16000);
+      });
+  }
+
+  function consumeSse(body) {
+    var reader = body.getReader();
+    var dec = new TextDecoder();
+    var buf = '';
+    function pump() {
+      return reader.read().then(function (chunk) {
+        if (chunk.done) return;
+        buf += dec.decode(chunk.value, { stream: true });
+        var sep;
+        while ((sep = buf.indexOf('\\n\\n')) >= 0) {
+          var block = buf.slice(0, sep).replace(/\\r/g, '');
+          buf = buf.slice(sep + 2);
+          dispatchSse(block);
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }
+
+  function dispatchSse(block) {
+    if (!block || block.charAt(0) === ':') return;
+    var ev = '', data = '', id = '';
+    var lines = block.split('\\n');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.indexOf('event:') === 0) ev = line.slice(6).trim();
+      else if (line.indexOf('data:') === 0) data = line.slice(5).trim();
+      else if (line.indexOf('id:') === 0) id = line.slice(3).trim();
+    }
+    if (id) {
+      var n = Number(id);
+      if (isFinite(n)) lastSeq = Math.max(lastSeq, n);
+    }
+    if (!data) return;
+    try {
+      if (ev === 'fragment') {
+        var f = JSON.parse(data);
+        lastSeq = Math.max(lastSeq, f.seq);
+        frag(f.kind, f.body, f.kind === 'text' ? '' : f.kind.replace(/_/g, ' '));
+      } else if (ev === 'presence') {
+        $('sub').textContent = JSON.parse(data).state === 'typing' ? 'thinking…' : 'connected';
+      }
+    } catch (e) { /* malformed event; keep the stream */ }
   }
 
   $('composer').addEventListener('submit', function (ev) {
