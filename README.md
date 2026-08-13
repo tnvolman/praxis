@@ -7,7 +7,7 @@ Local-first, capability-secured agent runtime. Kernel, transports, tools, contro
 ```bash
 npm install
 npm run setup              # checks prerequisites, builds fixtures, creates ~/.praxis
-npm test                   # 245 tests
+npm test                   # 247 tests
 npm run typecheck          # 0 errors under full strict
 
 node bin/praxis.mjs init   # asks what the agent may reach; grants nothing by default
@@ -189,5 +189,5 @@ config/       portable example config
 policy/       default capability policy
 playbooks/    deterministic task definitions
 packaging/    systemd, launchd, Dockerfile, installer
-tests/        245 tests across 6 suites
+tests/        247 tests across 6 suites
 ```

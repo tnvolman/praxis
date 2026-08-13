@@ -80,12 +80,17 @@ export class TelegramAdapter implements ChannelAdapter {
   /** Highest update_id consumed. Exposed for tests and for `praxis channels`. */
   get updateOffset(): number { return this.offset; }
 
-  async start(onMessage: (m: InboundMessage) => Promise<void>): Promise<void> {
+  async start(
+    onMessage: (m: InboundMessage) => Promise<void>,
+    opts?: { backgroundPoll?: boolean },
+  ): Promise<void> {
     this.token = this.deps.secret(this.credentialRef);
     if (!this.token) throw new Error(`telegram: no secret for '${this.credentialRef}'`);
     this.polling = true;
     this.abort = new AbortController();
-    void this.pollLoop(onMessage);
+    // Tests drive getUpdates via pollOnce so they can assert on one deterministic
+    // round trip. Production (and ChannelRegistry.startAll) leaves this defaulted.
+    if (opts?.backgroundPoll !== false) void this.pollLoop(onMessage);
   }
 
   async stop(): Promise<void> { this.polling = false; this.abort?.abort(); }
@@ -116,6 +121,7 @@ export class TelegramAdapter implements ChannelAdapter {
     let backoff = 1000;
     while (this.polling) {
       try {
+        const started = Date.now();
         const res = await this.api('getUpdates', {
           offset: this.offset, timeout: 25, allowed_updates: ['message', 'edited_message'],
         });
@@ -127,6 +133,13 @@ export class TelegramAdapter implements ChannelAdapter {
           this.offset = Math.max(this.offset, u.update_id + 1);
           const m = this.normalize(u);
           if (m) await onMessage(m);
+        }
+        // Telegram holds an empty long-poll for up to `timeout` seconds. A server
+        // that ignores that and returns immediately must not become a tight loop
+        // against the egress rate limiter.
+        if (updates.length === 0 && this.polling) {
+          const elapsed = Date.now() - started;
+          if (elapsed < 1000) await sleep(1000 - elapsed);
         }
       } catch (e) {
         this.lastError = String(e);

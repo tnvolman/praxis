@@ -209,7 +209,7 @@ async init() {
   console.log(C.dim('  Everything runs on this machine. Nothing leaves it unless'));
   console.log(C.dim('  you allow it below.\n'));
 
-  const workdir = await ask('  Working directory the agent may use:', join(HOME, 'Documents', 'agent'));
+  const workdir = await ask('  Working directory the agent may use:', '~/praxis-workspace');
   const enableFs = await confirm(`  Grant filesystem access to ${C.accent(workdir)} only?`);
   const enableHttp = await confirm('  Allow outbound HTTPS to an allowlist of hosts?');
   let hosts = [];
@@ -241,12 +241,17 @@ async init() {
     },
     jobs: [],
     scheduler: { tickMs: 1000, heartbeatMs: 60000, dailyUsdCap: 2.0 },
-    models: { quarantine: 'local/qwen3-8b', planner: 'local/qwen3-30b-a3b', allowRemote },
+    models: {
+      backend: 'ollama',
+      quarantine: 'qwen2.5:7b',
+      planner: 'qwen2.5:14b',
+      allowRemote,
+    },
   };
 
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   writeFileSync(path, require('yaml').stringify(cfg), { mode: 0o600 });
-  if (enableFs) mkdirSync(workdir, { recursive: true });
+  if (enableFs) mkdirSync(expand(workdir), { recursive: true });
 
   console.log(`\n  ${C.ok('\u2713')} wrote ${path}\n`);
   console.log(`  ${C.bold('What the agent can reach:')}`);

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 import { FsJail, JailEscape, ALWAYS_DENY } from '../packages/tools/src/fsjail.js';
-import { classifyAddress, HttpProxy, SsrfBlocked, DEFAULT_HTTP_POLICY } from '../packages/tools/src/http.js';
+import { classifyAddress, HttpProxy, SsrfBlocked, DEFAULT_HTTP_POLICY, httpEgressPurpose } from '../packages/tools/src/http.js';
 import { parseCron, nextFire, firesBetween, CronError, wallClockIn } from '../packages/kernel/src/pulse/cron.js';
 import { SessionManager, SessionError } from '../packages/kernel/src/session/session.js';
 import { Outbox, OutboxFull, type Fragment } from '../packages/kernel/src/session/outbox.js';
@@ -252,6 +252,14 @@ describe('SSRF guard', () => {
       url: 'https://example.com/', method: 'DELETE',
       sessionId: 's', labels: LabelSet.of(['public:web'], 'system'),
     })).rejects.toThrow(/method DELETE/);
+  });
+
+  it('HTTP egress purpose redacts bot tokens in the path', () => {
+    const token = '123456789:AAF-test-token-not-a-real-one_xxxxxxxxxxx';
+    const purpose = httpEgressPurpose(
+      'POST', new URL(`https://api.telegram.org/bot${token}/getMe`));
+    expect(purpose).toBe('POST api.telegram.org/bot<redacted>/getMe');
+    expect(purpose).not.toContain(token);
   });
 });
 

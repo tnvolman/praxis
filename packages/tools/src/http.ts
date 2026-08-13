@@ -152,6 +152,18 @@ function classifyV4(ip: string): string | null {
   return null;
 }
 
+/**
+ * Firewall/ledger purpose for an HTTP call.
+ *
+ * Must never include credentials. Telegram (and similar bot APIs) put the token
+ * in a path segment `/bot<token>/`; a denial that logged the raw pathname would
+ * persist that secret in the trajectory ledger.
+ */
+export function httpEgressPurpose(method: string, url: URL): string {
+  const path = url.pathname.replace(/\/bot[^/]+\//gi, '/bot<redacted>/');
+  return `${method} ${url.hostname}${path}`;
+}
+
 export class HttpProxy {
   constructor(
     private readonly firewall: EgressFirewall,
@@ -179,7 +191,7 @@ export class HttpProxy {
         labels: req.labels,
         byteEstimate: (req.body?.length ?? 0),
         taskId: req.sessionId,
-        purpose: `${method} ${url.hostname}${url.pathname}`,
+        purpose: httpEgressPurpose(method, url),
       });
 
       const res = await this.send({

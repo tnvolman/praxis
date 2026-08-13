@@ -106,7 +106,7 @@ export async function runDoctor(inp: DoctorInputs): Promise<DoctorReport> {
   const t = inp.config.tools;
   if (t.fs.enabled && t.fs.roots.length === 0) {
     add({ name: 'tools.fs', status: 'warn', detail: 'enabled but no roots granted',
-          remedy: 'Add tools.fs.roots, e.g. ["~/Documents/agent"]. With no roots every read fails.' });
+          remedy: 'Add tools.fs.roots, e.g. ["~/praxis-workspace"]. With no roots every read fails.' });
   } else if (t.fs.enabled) {
     const risky = t.fs.roots.filter((r) => ['/', '~', homedir(), '/etc', '/usr'].includes(expand(r)));
     add(risky.length
@@ -214,7 +214,8 @@ export async function runDoctor(inp: DoctorInputs): Promise<DoctorReport> {
         detail: `${gaps.length} gap(s); longest ${Math.round(
           Math.max(...gaps.map((x) => x.ms)) / 60_000)} min`,
         remedy: 'The daemon was not running then. Scheduled jobs applied their catch-up ' +
-                'policy. Install the service unit so it starts at boot: `praxis install-service`.' });
+                'policy. To start at login, install packaging/praxis.service (systemd) or ' +
+                'packaging/com.praxis.daemon.plist (launchd).' });
 
   const ob = inp.outboxStats();
   if (ob.dropped > 0) {
