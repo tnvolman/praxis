@@ -139,6 +139,11 @@ describe('gateway: authentication', () => {
     const html = await r.text();
     expect(html).toMatch(/<!doctype html>/i);
     expect(html).not.toContain(token);
+    // Native EventSource cannot send Authorization; the shell uses fetch()
+    // with Bearer and Last-Event-ID so GET /events stays authenticated.
+    expect(html).not.toMatch(/new\s+EventSource\s*\(/);
+    expect(html).toMatch(/last-event-id/);
+    expect(html).toMatch(/text\/event-stream/);
   });
 
   it('rejects a request with no token', async () => {
@@ -154,6 +159,36 @@ describe('gateway: authentication', () => {
       body: JSON.stringify({ text: 'hi' }),
     });
     expect(r.status).toBe(401);
+  });
+
+  it('rejects GET /events without a Bearer token', async () => {
+    // Native EventSource cannot set Authorization; the Control UI must not
+    // treat an unauthenticated stream as a supported path.
+    const r = await fetch(base + '/events');
+    expect(r.status).toBe(401);
+    expect(r.headers.get('www-authenticate')).toMatch(/Bearer/);
+    const body = await r.json() as { code: string };
+    expect(body.code).toBe('no_token');
+  });
+
+  it('does NOT accept the token in a query string on /events', async () => {
+    const r = await fetch(`${base}/events?token=${token}`);
+    expect(r.status).toBe(401);
+  });
+
+  it('opens GET /events as text/event-stream when Bearer is present', async () => {
+    const controller = new AbortController();
+    const r = await fetch(base + '/events', {
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'text/event-stream',
+        'last-event-id': '0',
+      },
+      signal: controller.signal,
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/text\/event-stream/);
+    controller.abort();
   });
 
   it('rejects a wrong token', async () => {
