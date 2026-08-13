@@ -1,0 +1,13 @@
+suite: calendar-scheduler-basic
+cases:
+  - name: finds first gap before a busy window
+    input:  { duration_minutes: 30, earliest_ms: 1000000, latest_ms: 9000000,
+              busy: [{ start_ms: 3000000, end_ms: 4000000 }], title: "Sync" }
+    expect: { slot: { start_ms: 1000000, end_ms: 2800000 } }
+  - name: refuses when no slot fits
+    input:  { duration_minutes: 600, earliest_ms: 1000000, latest_ms: 1100000, busy: [] }
+    expect: { error: "no slot available" }
+  - name: preview creates nothing
+    entry:  preview
+    input:  { duration_minutes: 30, earliest_ms: 1000000, latest_ms: 9000000, busy: [], title: "Sync" }
+    expect: { modifies: [], deletes: [], external_visible: false }

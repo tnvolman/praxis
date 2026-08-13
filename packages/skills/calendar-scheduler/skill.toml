@@ -1,0 +1,41 @@
+[skill]
+name         = "calendar-scheduler"
+version      = "2.1.0"
+publisher    = "praxis-verified"
+trust        = "verified"
+runtime      = "wasm"
+# blake3 of the compiled artifact. Verified at install, pinned thereafter.
+content_hash = ""
+signature    = ""
+
+[capabilities]
+# Each entry is shown to the user VERBATIM at install with its justification.
+# Install-time static analysis proves the binary's import set is a SUBSET of this.
+required = [
+  { cap = "memory:read",  scope = "self", why = "read cached free/busy windows" },
+  { cap = "memory:write", scope = "self", why = "cache computed slots", reversible = true },
+]
+# Belt and braces: explicit denials even though the trust ceiling already forbids these.
+forbidden = ["cred:read", "shell:execute", "net:https"]
+
+[dataflow]
+reads           = ["calendar", "contacts:name_only"]
+emits           = ["calendar"]
+egress          = []
+max_sensitivity = "personal"
+
+[limits]
+memory_mb     = 16
+fuel          = 50000000
+wall_clock_ms = 5000
+net_bytes     = 0
+
+[effects]
+side_effect_class = "local_mutating"
+reversible        = true
+preview           = "preview"
+compensate        = "compensate"
+
+[eval]
+suite    = "./evals/*.yaml"
+min_pass = 0.95

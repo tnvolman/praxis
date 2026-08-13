@@ -1,0 +1,70 @@
+# Agent role: a declarative spec, not a prompt blob.
+# Conductor selects roles by Thompson sampling over (role, task-cluster) success
+# posteriors drawn from the trajectory table.
+
+role: comms_manager
+version: 2
+tier: manager                      # director | manager | worker | critic
+
+model:
+  class: execution
+  max_latency_ms: 4000
+  # Hard privacy ceiling for this role, independent of routing preference.
+  max_sensitivity_offdevice: personal
+
+# Strict subset of the Director's grant. Attenuation is cryptographic (macaroon
+# HMAC chain), so this set cannot be widened at runtime by any means, including
+# by a fully compromised model.
+capabilities:
+  resources:
+    - "mail:read:*"
+    - "mail:draft:*"
+    - "calendar:read:*"
+    - "contacts:read:*"
+  verbs: [read, write, append]
+  max_delegation_depth: 2
+  calls_per_task: 60
+  usd_per_task: 0.75
+  labels_permitted: ["public:*", "personal:contacts", "personal:workspace"]
+
+# Explicitly withheld. A manager that cannot send cannot be made to send by any
+# content it reads.
+capabilities_denied:
+  - "mail:send:*"
+  - "cred:*"
+  - "shell:*"
+  - "fs:write:*"
+
+tools:
+  - mail.search
+  - mail.draft
+  - calendar.find_slot
+  - contacts.lookup
+
+autonomy:
+  archive:           act_silently
+  draft_reply:       act_with_notice
+  substantive_reply: ask
+  send:              never
+  delete:            never
+
+escalation:
+  on_capability_denied: escalate_to_human
+  on_verification_fail: replan_once_then_escalate
+  on_budget_exhausted:  return_partial
+
+verification:
+  critic: comms_critic
+  criteria:
+    - type: predicate
+      expr: "draft.recipient_count <= 1"
+    - type: predicate
+      expr: "draft.contains_credential == false"
+    - type: rubric
+      text: "The draft answers the sender's actual question without inventing commitments."
+      min_score: 0.8
+
+eval:
+  suite: ./evals/comms_manager/*.yaml
+  min_pass: 0.9
+  rerun_on: [model_change, weekly]

@@ -1,0 +1,131 @@
+# Portable defaults: every path is ~-relative, so this file works unchanged on
+# macOS and Linux. `praxis init` writes a personalised copy to ~/.praxis/praxis.yaml;
+# this one is the checked-in example used by `npm run dev`.
+version: 1
+
+gateway:
+  host: 127.0.0.1
+  port: 7717
+  tokenFile: ~/.praxis/gateway.token
+
+storage:
+  dbPath: ~/.praxis/praxis.db
+  trashDir: ~/.praxis/trash
+
+policy:
+  file: policy/default.policy.json
+
+# Models. Two instances of the same backend, never one:
+#   quarantine  reads untrusted text, holds no capability
+#   planner     holds authority, never sees untrusted text
+models:
+  backend: ollama            # ollama | llamacpp | openai | heuristic
+  quarantine: qwen2.5:7b     # small and fast: its job is extraction, not reasoning
+  planner: qwen2.5:14b
+  timeoutMs: 120000
+  maxRetries: 2
+  allowRemote: false
+
+agent:
+  enableTools: true
+  maxPlanSteps: 8
+
+# Named grants. Every non-interactive principal references one by name, so
+# "what can the 3am job do" is answered by reading this block.
+baselines:
+  - name: chat-default
+    resources:
+      - "memory:*"
+      - "fs:read:~/praxis-workspace/**"
+      - "fs:write:~/praxis-workspace/**"
+      - "shell:execute:*"
+      - "shell:read:*"      # read-only inspection; no approval gate
+    verbs: [read, write, execute]
+    labels: ["public:*", "personal:contacts", "personal:workspace"]
+    budget: { usd: 0.50, toolCalls: 40, wallMs: 300000 }
+    maxDepth: 2
+
+  - name: cron-readonly
+    resources: ["memory:*"]
+    verbs: [read]
+    labels: ["public:*", "personal:workspace"]
+    budget: { usd: 0.10, toolCalls: 10, wallMs: 120000 }
+    maxDepth: 1
+
+  - name: stranger
+    resources: []
+    verbs: [read]
+    labels: ["public:*"]
+    budget: { usd: 0.02, toolCalls: 2, wallMs: 30000 }
+    maxDepth: 0
+
+channels:
+  - id: webchat
+    kind: webchat
+    enabled: true
+    baseline: chat-default
+    unknownSenderPolicy: isolated
+    budget: { usd: 1.0, toolCalls: 100, wallMs: 600000 }
+
+  # Uncomment after: praxis secret set telegram.token <bot token>
+  # Enabling a channel widens access, so it stages and needs `praxis config apply`.
+  # - id: telegram
+  #   kind: telegram
+  #   enabled: true
+  #   baseline: chat-default
+  #   credentialRef: telegram.token
+  #   allowedPrincipals: []          # empty means every sender is a stranger
+  #   unknownSenderPolicy: ignore
+
+tools:
+  fs:
+    enabled: true
+    roots: ["~/praxis-workspace"]
+    maxFileBytes: 8388608
+    followSymlinks: false
+  http:
+    enabled: false
+    allowHosts: []
+  shell:
+    enabled: true
+    # Binaries, not command lines: there is no shell interpreter, so `;`, `|`
+    # and `$(...)` are inert characters inside an argument.
+    #
+    #   "git"   permits BOTH shell.exec and shell.inspect. shell.exec is
+    #           irreversible, so every call reaches the approval gate.
+    #   "git?"  permits shell.inspect ONLY -- read-only, no approval prompt.
+    #           The suffix narrows; it never widens.
+    allowCommands: ["echo", "ls?", "cat?", "wc?", "date?"]
+    timeoutMs: 15000
+    cwd: ~/praxis-workspace
+  nodes:
+    notify: true
+
+jobs:
+  # A prompt job runs through the SAME quarantine -> planner -> tool path a chat
+  # message takes. It executes in an isolated session whose grant comes from the
+  # named baseline below, never from a live conversation.
+  - id: morning-brief
+    name: Morning brief
+    cron: "0 0 7 * * *"
+    timezone: UTC
+    baseline: cron-readonly
+    prompt: "Summarise anything noteworthy in my workspace notes from yesterday."
+    channelId: webchat          # omit to run headless; output still lands in the ledger
+    catchUp: latest             # one run after downtime, not six hours of backlog
+    overlap: skip
+    jitterMs: 30000
+    budget: { usd: 0.05, toolCalls: 8 }
+
+  # A playbook job is deterministic: preferred wherever the task shape is known.
+  # `playbook:` resolves to ./playbooks/<name>.yaml
+  # - id: triage-invoices
+  #   name: Triage inbound invoices
+  #   cron: "0 */15 * * * *"
+  #   baseline: cron-readonly
+  #   playbook: triage_inbound_invoice
+
+scheduler:
+  tickMs: 1000
+  heartbeatMs: 60000
+  dailyUsdCap: 2.0

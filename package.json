@@ -1,0 +1,52 @@
+{
+  "name": "praxis",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first, capability-secured agent runtime",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "praxis": "./bin/praxis.mjs",
+    "praxis-tui": "./bin/praxis-tui.mjs"
+  },
+  "scripts": {
+    "build": "tsc -b && npm run build:fixtures",
+    "build:fixtures": "node scripts/build-wasm-fixtures.mjs",
+    "build:skills": "cargo build --release --target wasm32-unknown-unknown --manifest-path packages/skills/calendar-scheduler/Cargo.toml",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build:fixtures && vitest run",
+    "test:watch": "vitest",
+    "dev": "tsx packages/runtime/src/main.mts --config config/praxis.yaml",
+    "demo": "npm run build:fixtures && tsx tests/e2e.demo.ts",
+    "start": "node bin/praxis.mjs start",
+    "tui": "node bin/praxis-tui.mjs",
+    "doctor": "node bin/praxis.mjs doctor",
+    "setup": "node scripts/setup.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.5.0",
+    "better-sqlite3": "^11.5.0",
+    "yaml": "^2.6.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.9.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5",
+    "wabt": "^1.0.36"
+  },
+  "files": [
+    "bin/",
+    "packages/",
+    "policy/",
+    "playbooks/",
+    "roles/",
+    "scripts/",
+    "packaging/"
+  ],
+  "license": "Apache-2.0"
+}

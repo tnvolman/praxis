@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd agent (per-user, not a system daemon).
+
+  install:  cp com.praxis.daemon.plist ~/Library/LaunchAgents/
+            launchctl load -w ~/Library/LaunchAgents/com.praxis.daemon.plist
+  logs:     ~/.praxis/daemon.log
+
+  Runs as the logged-in user for the same reason as the systemd unit: the agent
+  acts with your authority, so it should hold no more than your authority.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>              <string>com.praxis.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/praxis</string>
+    <string>start</string>
+    <string>--foreground</string>
+  </array>
+  <key>RunAtLoad</key>          <true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key>    <string>/tmp/praxis.out.log</string>
+  <key>StandardErrorPath</key>  <string>/tmp/praxis.err.log</string>
+  <key>ProcessType</key>        <string>Background</string>
+  <!-- Graceful drain before SIGKILL. -->
+  <key>ExitTimeOut</key>        <integer>30</integer>
+  <key>EnvironmentVariables</key>
+  <dict><key>NODE_ENV</key><string>production</string></dict>
+</dict>
+</plist>

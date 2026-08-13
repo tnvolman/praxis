@@ -1,0 +1,56 @@
+# systemd user unit.
+#
+# A USER unit, not a system one, and that is deliberate: the agent acts with your
+# authority over your files and accounts, so it should run as you and die with
+# your session unless you explicitly enable lingering. A root-owned system
+# service holding your credentials is a much worse failure mode.
+#
+#   install:  cp praxis.service ~/.config/systemd/user/
+#             systemctl --user daemon-reload
+#             systemctl --user enable --now praxis
+#   survive logout:  loginctl enable-linger $USER
+
+[Unit]
+Description=Praxis agent runtime
+Documentation=https://github.com/praxis/praxis
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env praxis start --foreground
+Restart=on-failure
+RestartSec=5
+# Give a turn time to finish and the outbox time to drain.
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# The daemon needs only its own state directory and whatever the config's
+# tools.fs.roots grant. Everything else is off.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.praxis
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Loopback only; the gateway refuses a non-loopback bind anyway.
+IPAddressAllow=localhost
+IPAddressDeny=any
+
+# ReadWritePaths for the agent's working directory must be added by hand to
+# match tools.fs.roots. Left commented so nobody silently widens the sandbox:
+# ReadWritePaths=%h/Documents/agent
+
+[Install]
+WantedBy=default.target

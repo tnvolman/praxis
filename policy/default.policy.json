@@ -1,0 +1,153 @@
+{
+  "version": 4,
+  "rules": [
+    {
+      "id": "deny-tainted-external",
+      "effect": "forbid",
+      "resources": [
+        "mail:send:*",
+        "net:https:*"
+      ],
+      "verbs": [
+        "send",
+        "write"
+      ],
+      "when": {
+        "tainted": true
+      },
+      "reason": "world_untrusted content may not drive an externally visible action"
+    },
+    {
+      "id": "deny-credential-read",
+      "effect": "forbid",
+      "resources": [
+        "cred:*"
+      ],
+      "reason": "credentials are substituted at the boundary; nothing reads them directly"
+    },
+    {
+      "id": "deny-tainted-shell",
+      "effect": "forbid",
+      "resources": [
+        "shell:**"
+      ],
+      "when": {
+        "tainted": true
+      },
+      "reason": "world_untrusted content may never drive a subprocess, read-only or not"
+    },
+    {
+      "id": "permit-local-reads",
+      "effect": "permit",
+      "principals": [
+        "agent:*",
+        "user:*",
+        "playbook:*",
+        "kernel"
+      ],
+      "resources": [
+        "mail:read:*",
+        "calendar:read:*",
+        "contacts:read:*",
+        "memory:*",
+        "fs:read:*"
+      ],
+      "verbs": [
+        "read"
+      ],
+      "when": {
+        "maxSensitivity": "confidential"
+      },
+      "reason": "reads of local personal data and jailed filesystem paths are permitted to any authenticated principal; the fs jail, not this rule, bounds which paths"
+    },
+    {
+      "id": "permit-workspace-writes",
+      "effect": "permit",
+      "principals": [
+        "agent:*",
+        "user:*",
+        "playbook:*",
+        "kernel"
+      ],
+      "resources": [
+        "fs:write:*",
+        "fs:delete:*",
+        "ledger:append:*",
+        "calendar:owned:*",
+        "memory:*",
+        "process:*"
+      ],
+      "verbs": [
+        "write",
+        "append",
+        "execute"
+      ],
+      "when": {
+        "maxSensitivity": "confidential",
+        "maxRisk": 0.75
+      },
+      "reason": "reversible local mutations inside the workspace"
+    },
+    {
+      "id": "permit-approved-send",
+      "effect": "permit",
+      "principals": [
+        "user:*"
+      ],
+      "resources": [
+        "mail:send:*"
+      ],
+      "verbs": [
+        "send"
+      ],
+      "when": {
+        "maxSensitivity": "personal",
+        "requiresApproval": true,
+        "taintedAllowed": false
+      },
+      "reason": "sending requires a human principal and an explicit approval"
+    },
+    {
+      "id": "permit-approved-shell",
+      "effect": "permit",
+      "principals": [
+        "agent:*",
+        "user:*",
+        "playbook:*",
+        "kernel"
+      ],
+      "resources": [
+        "shell:execute:*"
+      ],
+      "verbs": [
+        "execute"
+      ],
+      "when": {
+        "maxSensitivity": "confidential",
+        "taintedAllowed": false
+      },
+      "reason": "shell execution is permitted only for untainted requests; it is declared irreversible so the risk scorer routes every call to a human approval"
+    },
+    {
+      "id": "permit-readonly-shell",
+      "effect": "permit",
+      "principals": [
+        "agent:*",
+        "user:*",
+        "playbook:*",
+        "kernel"
+      ],
+      "resources": [
+        "shell:read:*"
+      ],
+      "verbs": [
+        "read"
+      ],
+      "when": {
+        "maxSensitivity": "confidential",
+        "taintedAllowed": false
+      },
+      "reason": "read-only subprocess inspection: the tool refuses any command the operator has not explicitly marked read-only with a `?` suffix"
+    }
+  ]
+}
