@@ -20,6 +20,7 @@ import { join } from 'node:path';
 
 import { TelegramAdapter } from '../packages/channels/src/adapters.js';
 import { HttpProxy } from '../packages/tools/src/http.js';
+
 import { EgressFirewall, defaultSinks } from '../packages/kernel/src/firewall/egress.js';
 import { Cortex } from '../packages/kernel/src/memory/cortex.js';
 import { Outbox } from '../packages/kernel/src/session/outbox.js';
@@ -28,6 +29,8 @@ import { ConfigStore } from '../packages/gateway/src/config.js';
 import type { InboundMessage } from '../packages/channels/src/channel.js';
 
 const BOT_TOKEN = '123456789:AAF-test-token-not-a-real-one_xxxxxxxxxxx';
+/** Tests drive getUpdates via pollOnce; background polling would race and burn the shared rate limit. */
+const NO_BG_POLL = { backgroundPoll: false } as const;
 
 let dir: string;
 let server: Server;
@@ -166,7 +169,7 @@ describe('telegram: credentials', () => {
 
   it('resolves the token through the secret resolver and connects', async () => {
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const h = await a.health();
       expect(h.ok).toBe(true);
@@ -184,7 +187,7 @@ describe('telegram: credentials', () => {
 
   it('surfaces a rejected token rather than looping silently', async () => {
     const a = adapter('999:wrong-token');
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const h = await a.health();
       expect(h.ok).toBe(false);
@@ -201,7 +204,7 @@ describe('telegram: receive', () => {
     pendingUpdates = [tgMessage(1, 'hello from telegram'), tgMessage(2, 'second message')];
     const got: InboundMessage[] = [];
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const n = await a.pollOnce(async (m) => { got.push(m); });
       expect(n).toBe(2);
@@ -221,7 +224,7 @@ describe('telegram: receive', () => {
     pendingUpdates = [tgMessage(10, 'hi', 987654321)];
     const got: InboundMessage[] = [];
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       await a.pollOnce(async (m) => { got.push(m); });
       const ref = got[0]!.principalRef;
@@ -242,7 +245,7 @@ describe('telegram: receive', () => {
     pendingUpdates = [tgMessage(20, payload)];
     const got: InboundMessage[] = [];
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       await a.pollOnce(async (m) => { got.push(m); });
       // The adapter's job is faithful transport. It does not sanitise, because
@@ -267,7 +270,7 @@ describe('telegram: send', () => {
     sendShouldFail = null;
     received.length = 0;
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const r = await a.send('-1001', frag('a reply from praxis'));
       expect(r.ok).toBe(true);
@@ -287,7 +290,7 @@ describe('telegram: send', () => {
     expect(long.length).toBeGreaterThan(4000);
 
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const r = await a.send('-1001', frag(long));
       expect(r.ok).toBe(true);
@@ -300,7 +303,7 @@ describe('telegram: send', () => {
   it('marks a 429 retryable so the outbox backs off and retries', async () => {
     sendShouldFail = 429;
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const r = await a.send('-1001', frag('x'));
       expect(r.ok).toBe(false);
@@ -311,7 +314,7 @@ describe('telegram: send', () => {
   it('marks a 400 permanent so the outbox drops instead of looping', async () => {
     sendShouldFail = 400;
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       const r = await a.send('-1001', frag('x'));
       expect(r.ok).toBe(false);
@@ -322,7 +325,7 @@ describe('telegram: send', () => {
   it('sends a typing indicator without failing the turn if it errors', async () => {
     received.length = 0;
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try {
       await a.presence('-1001');
       expect(received.some((r) => r.method === 'sendChatAction')).toBe(true);
@@ -339,7 +342,7 @@ describe('telegram: outbox integration', () => {
       maxQueued: 32, maxAttempts: 4, baseBackoffMs: 10, maxBackoffMs: 40, retainMs: 60_000,
     });
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     received.length = 0;
 
     try {
@@ -430,9 +433,27 @@ describe('telegram: egress isolation', () => {
 
   it('does not write the bot token into the ledger', async () => {
     const a = adapter();
-    await a.start(async () => {});
+    await a.start(async () => {}, NO_BG_POLL);
     try { await a.health(); } finally { await a.stop(); }
     const all = cortex.ledger.read(0).map((e) => JSON.stringify(e.payload)).join('');
     expect(all).not.toContain(BOT_TOKEN);
+  });
+
+  it('a denied channel request still does not record the bot token', async () => {
+    const { LabelSet } = await import('../packages/kernel/src/labels.js');
+    firewall.panic('test-redaction');
+    try {
+      await expect(proxy.fetch({
+        url: `https://127.0.0.1:${port}/bot${BOT_TOKEN}/getMe`,
+        method: 'POST', body: '{}',
+        sessionId: 'channel:telegram',
+        labels: LabelSet.of(['public:web'], 'system'),
+      })).rejects.toThrow(/panic/);
+    } finally {
+      firewall.clearPanic('test');
+    }
+    const all = cortex.ledger.read(0).map((e) => JSON.stringify(e.payload)).join('');
+    expect(all).not.toContain(BOT_TOKEN);
+    expect(all).toMatch(/bot<redacted>/);
   });
 });
