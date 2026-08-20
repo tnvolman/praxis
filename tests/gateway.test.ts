@@ -144,6 +144,13 @@ describe('gateway: authentication', () => {
     expect(html).not.toMatch(/new\s+EventSource\s*\(/);
     expect(html).toMatch(/last-event-id/);
     expect(html).toMatch(/text\/event-stream/);
+    // Speaker identity is You / Praxis. Fragment kind (markdown) is not the agent.
+    expect(html).toMatch(/function speakerLabel/);
+    expect(html).toMatch(/return 'Praxis'/);
+    expect(html).toMatch(/frag\('text', text, 'You'\)/);
+    expect(html).toMatch(/speakerLabel\(f\.kind\)/);
+    expect(html).not.toMatch(/f\.kind === 'text' \? '' : f\.kind\.replace/);
+    expect(html).not.toMatch(/\.frag \.meta[^}]*text-transform:uppercase/);
   });
 
   it('rejects a request with no token', async () => {

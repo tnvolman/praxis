@@ -59,8 +59,8 @@ export function renderControlUi(): string {
   .frag.tool_call { border-left-color:var(--warn); color:var(--warn); }
   .frag.approval_request { border-left-color:var(--warn); background:rgba(251,191,36,.08);
                            padding:9px; border-radius:0 6px 6px 0; }
-  .frag .meta { color:var(--dim); font-size:10.5px; text-transform:uppercase;
-                letter-spacing:.06em; margin-bottom:2px; }
+  .frag .meta { color:var(--dim); font-size:11px; font-weight:600;
+                letter-spacing:.02em; margin-bottom:2px; }
   form { display:flex; gap:8px; margin-top:10px; }
   input[type=text] { flex:1; background:var(--bg); border:1px solid var(--line); color:var(--fg);
                      padding:9px 11px; border-radius:7px; font:inherit; }
@@ -161,6 +161,17 @@ export function renderControlUi(): string {
   // textContent everywhere; nothing from the agent or a channel is ever parsed
   // as HTML. Untrusted content reaching a privileged page is the whole problem
   // this system exists to prevent, and the UI is not an exception.
+  // Fragment kind is a wire type (text / markdown / tool_call). It is not
+  // the speaker. Assistant prose used to leak as "MARKDOWN" in the log.
+  function speakerLabel(kind) {
+    if (kind === 'text' || kind === 'markdown') return 'Praxis';
+    if (kind === 'error') return 'Error';
+    if (kind === 'tool_call') return 'Tool';
+    if (kind === 'status') return 'Status';
+    if (kind === 'approval_request') return 'Approval';
+    return String(kind || '').replace(/_/g, ' ');
+  }
+
   function frag(kind, body, meta) {
     var d = document.createElement('div');
     d.className = 'frag ' + kind;
@@ -253,7 +264,7 @@ export function renderControlUi(): string {
       if (ev === 'fragment') {
         var f = JSON.parse(data);
         lastSeq = Math.max(lastSeq, f.seq);
-        frag(f.kind, f.body, f.kind === 'text' ? '' : f.kind.replace(/_/g, ' '));
+        frag(f.kind, f.body, speakerLabel(f.kind));
       } else if (ev === 'presence') {
         $('sub').textContent = JSON.parse(data).state === 'typing' ? 'thinking…' : 'connected';
       }
@@ -265,7 +276,7 @@ export function renderControlUi(): string {
     var input = $('msg');
     var text = input.value.trim();
     if (!text) return;
-    frag('text', text, 'you');
+    frag('text', text, 'You');
     input.value = '';
     api('/chat', { method: 'POST', body: { text: text } })
       .catch(function (e) { frag('error', String(e.message), 'send failed'); });
