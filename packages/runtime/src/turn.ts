@@ -77,6 +77,60 @@ export const ReplySchema = z.object({
   confident: z.boolean(),
 }).strict();
 
+/**
+ * Trusted compose brief. Code-authored; never interpolates the user message.
+ *
+ * Lists only shipped defaults (config/praxis.yaml). A captured quarantine model
+ * still cannot act — this text only stops it from describing itself as OCR.
+ */
+export const COMPOSE_INSTRUCTION =
+  'Draft a conversational reply to the operator as Praxis. Be warm, plain, and concise — ' +
+  'a capable friend, not a corporate help desk and not a document-processing bot.\n\n' +
+  'What you can actually do on a default local install:\n' +
+  '- Chat here in the Control UI (loopback webchat). You stay on this machine.\n' +
+  '- Read and write files only inside the workspace jail ~/praxis-workspace.\n' +
+  '- Run a short inspect-only shell list (ls, cat, wc, date) plus echo; mutating ' +
+  'shell needs approval. There is no shell interpreter, so ; | and $(...) are inert.\n' +
+  '- A scheduled morning brief can summarise workspace notes.\n' +
+  '- No web fetch and no Telegram unless the operator configures them. No paid ' +
+  'cloud models unless they turn that on.\n\n' +
+  'Do not invent features (no browser control, no camera, no clipboard, no iMessage ' +
+  'you can honestly support). Do not claim you already acted — this step has no tools.\n' +
+  'If they greet you, greet them back and offer a short honest picture of the above. ' +
+  'If they ask what you can do, describe those capabilities.\n' +
+  'Do not ask them to provide a document to analyse unless they actually sent one. ' +
+  'Set confident true for greetings and capability questions; false only when guessing a fact.';
+
+/** Greeting or "what can you do?" — detected in CODE, not by the model. */
+export function conversationalOpener(text: string): 'greeting' | 'capabilities' | null {
+  const t = text.trim();
+  if (!t || t.length > 240 || t.includes('```') || /https?:\/\//i.test(t)) return null;
+  if (/\b(what (can|could|do) you (reasonably )?(do|help|handle)|what are you (able|good) at|what do you do|your (capabilities|limits)|how can you help)\b/i.test(t)) {
+    return 'capabilities';
+  }
+  if (/^(hi|hello|hey|yo|howdy|hiya|sup|good (morning|afternoon|evening))(\b|[!.,\s])/i.test(t)) {
+    return 'greeting';
+  }
+  return null;
+}
+
+/** 7B extractors often ignore compose mode and emit document-processor copy. */
+export function looksLikeExtractorBoilerplate(reply: string): boolean {
+  return /process your document|provided document|extract and describe data|document you.?d like me to|ready to process|i am an extraction function|shown a document between/i
+    .test(reply);
+}
+
+export function conversationalFallbackReply(kind: 'greeting' | 'capabilities'): string {
+  const can =
+    'I run locally on this machine. I can chat here, work inside the ~/praxis-workspace jail, ' +
+    'and run a short inspect-only shell list (ls, cat, wc, date). Mutating commands need your approval. ' +
+    'A morning brief can summarise workspace notes. I do not fetch the web or talk on Telegram unless you configure that.';
+  if (kind === 'greeting') {
+    return `Hey — good to hear from you.\n\n${can}\n\nWhat would you like to do?`;
+  }
+  return `Here's what I can actually do.\n\n${can}\n\nAsk me something concrete and I'll take it from there.`;
+}
+
 export const SummarySchema = z.object({
   outcome: z.enum(['success', 'partial', 'nothing_found']),
   summary: z.string().max(1200),
@@ -389,12 +443,9 @@ async function answerInQuarantine(
       spec: {
         schemaKey: 'chat.reply.v1',
         schema: ReplySchema,
-        instruction:
-          'Draft a helpful, concise reply to the user message above. You have no tools ' +
-          'and cannot act; if the message asks for something requiring action, say what ' +
-          'you would need rather than claiming to have done it. Do not invent facts, ' +
-          'file contents, or commitments. Set confident false if you are guessing.',
+        instruction: COMPOSE_INSTRUCTION,
         minConfidence: 0.3,
+        mode: 'compose',
       },
     });
 
@@ -419,7 +470,15 @@ async function answerInQuarantine(
     }) as z.infer<typeof ReplySchema>;
 
     const text = value.reply.trim() || 'I do not have anything useful to add there.';
-    emit('markdown', value.confident ? text : `${text}\n\n_(low confidence)_`, true);
+    const opener = conversationalOpener(rawText);
+    if (opener && looksLikeExtractorBoilerplate(text)) {
+      emit('markdown', conversationalFallbackReply(opener), true);
+      return;
+    }
+    // Greetings are not factual guesses; a 7B extractor often sets confident
+    // false because there was "no document". Do not tag those as low confidence.
+    const hedge = !value.confident && !opener;
+    emit('markdown', hedge ? `${text}\n\n_(low confidence)_` : text, true);
 
   } catch (e) {
     if (e instanceof ModelUnavailable) {

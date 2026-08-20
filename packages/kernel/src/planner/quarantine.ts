@@ -16,6 +16,15 @@ import type { HandleRef, HandleVault } from '../handles/vault.js';
 import type { Ledger } from '../ledger/ledger.js';
 import { QuarantineBreach } from '../errors.js';
 
+/**
+ * What the quarantined model is being asked to do.
+ *
+ * `extract` fills a schema from untrusted data (classify, summarise).
+ * `compose` drafts operator-visible prose. Same process, still no tools —
+ * only the system prompt changes, so a greeting is not framed as a document.
+ */
+export type QuarantineMode = 'extract' | 'compose';
+
 /** A model that runs with no tools. Enforced by construction: no tool param. */
 export interface QuarantinedModel {
   readonly id: string;
@@ -25,6 +34,7 @@ export interface QuarantinedModel {
     untrusted: Tainted<string>;
     jsonSchema: unknown;
     maxTokens: number;
+    mode?: QuarantineMode;
   }): Promise<{ json: unknown; confidence: number; costUsd: number }>;
 }
 
@@ -42,6 +52,8 @@ export interface ExtractionSpec<S extends z.ZodTypeAny> {
    * value an attacker can influence but cannot use as an instruction channel.
    */
   readonly facts?: (raw: Tainted<string>) => Record<string, number | boolean | null>;
+  /** Defaults to extract. Compose still holds no capability. */
+  readonly mode?: QuarantineMode;
 }
 
 export type ExtractResult =
@@ -96,6 +108,7 @@ export class QuarantineZone {
         untrusted: raw,
         jsonSchema: toJsonSchema(args.spec.schema),
         maxTokens: 512,
+        mode: args.spec.mode ?? 'extract',
       });
     } catch (e) {
       return { ok: false, reason: 'model_error', detail: String(e), confidence: 0 };

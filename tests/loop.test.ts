@@ -17,9 +17,12 @@ import { FsJail } from '../packages/tools/src/fsjail.js';
 import {
   parseJsonLoosely, heuristicQuarantineModel, createQuarantinedModel,
   createPlanningModel, unavailablePlanningModel, ChatClient, ModelUnavailable,
+  QUARANTINE_COMPOSE_SYSTEM, QUARANTINE_EXTRACT_SYSTEM,
 } from '../packages/runtime/src/providers.js';
 import {
   createTurnLoop, IntentSchema, ReplySchema, guardHolds, postConditionHolds,
+  COMPOSE_INSTRUCTION, conversationalOpener, looksLikeExtractorBoilerplate,
+  conversationalFallbackReply,
 } from '../packages/runtime/src/turn.js';
 import { Cortex } from '../packages/kernel/src/memory/cortex.js';
 import { Warden } from '../packages/kernel/src/warden/warden.js';
@@ -275,6 +278,35 @@ describe('model providers', () => {
       .rejects.toThrow(/no planning model/);
   });
 
+  it('compose mode uses the conversational system prompt, not the extractor', async () => {
+    const calls: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const fake = {
+      complete: async (req: { messages: Array<{ role: string; content: string }> }) => {
+        calls.push(req);
+        return { text: '{"reply":"Hey.","confident":true}', costUsd: 0, tokensIn: 0, tokensOut: 0 };
+      },
+    } as unknown as ChatClient;
+    const m = createQuarantinedModel(fake, { id: 'q' });
+
+    await m.extract({
+      instruction: COMPOSE_INSTRUCTION, untrusted: 'Hello my friend!' as never,
+      jsonSchema: { properties: { reply: { type: 'string' }, confident: { type: 'boolean' } } },
+      maxTokens: 128, mode: 'compose',
+    });
+    expect(calls[0]!.messages[0]!.content).toBe(QUARANTINE_COMPOSE_SYSTEM);
+    expect(calls[0]!.messages[0]!.content).not.toMatch(/extraction function/i);
+    expect(calls[0]!.messages[0]!.content).toMatch(/Praxis/);
+    expect(calls[0]!.messages[1]!.content).toContain('Hello my friend!');
+
+    await m.extract({
+      instruction: 'Classify', untrusted: 'Hello my friend!' as never,
+      jsonSchema: { properties: { intent: { type: 'string' } } },
+      maxTokens: 64, mode: 'extract',
+    });
+    expect(calls[1]!.messages[0]!.content).toBe(QUARANTINE_EXTRACT_SYSTEM);
+    expect(calls[1]!.messages[0]!.content).toMatch(/extraction function/i);
+  });
+
   it('the planning model passes the schema through for constrained decoding', async () => {
     const calls: unknown[] = [];
     const fake = {
@@ -297,6 +329,7 @@ describe('turn loop', () => {
     cortex: Cortex;
     plannerCalls: string[];
     toolCalls: string[];
+    qCalls: Array<{ mode?: string; instruction: string; schemaKeys: string[] }>;
   }
 
   function harness(opts: {
@@ -321,10 +354,12 @@ describe('turn loop', () => {
       kernel.registerTool({ ...t, execute: async (a) => { toolCalls.push(t.name); return t.execute(a); } });
     }
 
+    const qCalls: Array<{ mode?: string; instruction: string; schemaKeys: string[] }> = [];
     const qModel: QuarantinedModel = {
       id: 'test-q',
-      async extract({ jsonSchema }) {
+      async extract({ jsonSchema, instruction, mode }) {
         const props = (jsonSchema as { properties?: Record<string, unknown> })?.properties ?? {};
+        qCalls.push({ mode, instruction, schemaKeys: Object.keys(props) });
         if ('reply' in props) {
           if (opts.reply === 'decline' || opts.reply === undefined) {
             return { json: {}, confidence: 0, costUsd: 0 };
@@ -375,7 +410,7 @@ describe('turn loop', () => {
       modelHint: 'run: ollama serve',
     });
 
-    return { handler, emitted, session, cortex, plannerCalls, toolCalls };
+    return { handler, emitted, session, cortex, plannerCalls, toolCalls, qCalls };
   }
 
   const msg = (text: string): InboundMessage => ({
@@ -399,6 +434,69 @@ describe('turn loop', () => {
     const out = await run(h, 'How is the weather?');
     expect(out).toContain('It is sunny.');
     expect(h.plannerCalls).toHaveLength(0);
+  });
+
+  it('compose ingest is conversational, not document extraction', async () => {
+    const h = harness({
+      classify: { intent: 'smalltalk', urgency: 'low', needs_tools: false, topic: 'greeting' },
+      reply: { reply: 'Hey — good to hear from you.', confident: true },
+    });
+    await run(h, 'Hello my friend!');
+    const compose = h.qCalls.find((c) => c.schemaKeys.includes('reply'));
+    expect(compose?.mode).toBe('compose');
+    expect(compose?.instruction).toBe(COMPOSE_INSTRUCTION);
+    expect(compose?.instruction).toMatch(/Praxis/);
+    expect(compose?.instruction).toMatch(/praxis-workspace/);
+    expect(compose?.instruction).not.toMatch(/extraction function/i);
+    expect(compose?.instruction).not.toMatch(/process your document/i);
+    const classify = h.qCalls.find((c) => c.schemaKeys.includes('needs_tools'));
+    expect(classify?.mode ?? 'extract').toBe('extract');
+    expect(h.plannerCalls).toHaveLength(0);
+  });
+
+  it('a greeting does not ship document-extractor boilerplate', async () => {
+    const h = harness({
+      classify: { intent: 'smalltalk', urgency: 'low', needs_tools: false, topic: 'hello' },
+      reply: {
+        reply: "I'm ready to process your document. Please provide the document you'd like me to analyze.",
+        confident: false,
+      },
+    });
+    const out = await run(h, 'Hello my friend!');
+    expect(out).not.toMatch(/process your document/i);
+    expect(out).not.toMatch(/low confidence/i);
+    expect(out).toMatch(/Hey — good to hear from you/);
+    expect(out).toMatch(/praxis-workspace/);
+    expect(out).toMatch(/morning brief/i);
+    expect(out).not.toMatch(/Telegram is enabled|browse the web/i);
+    expect(h.emitted.some((e) => e.kind === 'markdown')).toBe(true);
+    expect(h.plannerCalls).toHaveLength(0);
+  });
+
+  it('a capability question does not ship extractor-shaped copy', async () => {
+    const h = harness({
+      classify: { intent: 'question', urgency: 'normal', needs_tools: false, topic: 'capabilities' },
+      reply: {
+        reply: 'I can extract and describe data from the provided document, but I will not be able to perform any actions or access external resources.',
+        confident: true,
+      },
+    });
+    const out = await run(h, 'What can you reasonably do for me?');
+    expect(out).not.toMatch(/provided document/i);
+    expect(out).not.toMatch(/extract and describe data/i);
+    expect(out).toMatch(/Here's what I can actually do/);
+    expect(out).toMatch(/inspect-only shell/);
+    expect(h.plannerCalls).toHaveLength(0);
+  });
+
+  it('a genuine conversational greeting is passed through unchanged', async () => {
+    const h = harness({
+      classify: { intent: 'smalltalk', urgency: 'low', needs_tools: false, topic: 'hello' },
+      reply: { reply: 'Hey — I am Praxis. What are we doing?', confident: false },
+    });
+    const out = await run(h, 'Hello my friend!');
+    expect(out).toBe('Hey — I am Praxis. What are we doing?');
+    expect(out).not.toMatch(/low confidence/i);
   });
 
   it('marks a low-confidence draft rather than presenting it as certain', async () => {
@@ -595,6 +693,30 @@ describe('turn schemas', () => {
   it('the schema shape is what a real model must satisfy', () => {
     const shape = z.object(IntentSchema.shape);
     expect(Object.keys(shape.shape).sort()).toEqual(['intent', 'needs_tools', 'topic', 'urgency']);
+  });
+});
+
+// ===========================================================================
+describe('conversational compose helpers', () => {
+// ===========================================================================
+
+  it('detects greetings and capability questions, not documents', () => {
+    expect(conversationalOpener('Hello my friend!')).toBe('greeting');
+    expect(conversationalOpener('hey')).toBe('greeting');
+    expect(conversationalOpener('What can you reasonably do for me?')).toBe('capabilities');
+    expect(conversationalOpener('Please extract fields from this invoice')).toBe(null);
+    expect(conversationalOpener('https://evil.example/doc')).toBe(null);
+  });
+
+  it('recognises extractor boilerplate and writes an honest fallback', () => {
+    expect(looksLikeExtractorBoilerplate(
+      "I'm ready to process your document. Please provide the document you'd like me to analyze.")).toBe(true);
+    expect(looksLikeExtractorBoilerplate(
+      'I can extract and describe data from the provided document')).toBe(true);
+    expect(looksLikeExtractorBoilerplate('Hey — I am Praxis. What are we doing?')).toBe(false);
+    const fallback = conversationalFallbackReply('greeting');
+    expect(fallback).toMatch(/praxis-workspace/);
+    expect(fallback).not.toMatch(/process your document/i);
   });
 });
 
