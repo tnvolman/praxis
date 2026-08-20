@@ -335,7 +335,9 @@ export function createQuarantinedModel(
         return { json, confidence: confidenceFor(res.text, json), costUsd: res.costUsd };
       } catch (e) {
         if (opts.fallback) {
-          return opts.fallback.extract({ instruction, untrusted, jsonSchema, maxTokens, mode });
+          return opts.fallback.extract({
+            instruction, untrusted, jsonSchema, maxTokens, mode: mode ?? 'extract',
+          });
         }
         throw e;
       }

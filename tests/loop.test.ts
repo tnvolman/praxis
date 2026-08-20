@@ -359,7 +359,7 @@ describe('turn loop', () => {
       id: 'test-q',
       async extract({ jsonSchema, instruction, mode }) {
         const props = (jsonSchema as { properties?: Record<string, unknown> })?.properties ?? {};
-        qCalls.push({ mode, instruction, schemaKeys: Object.keys(props) });
+        qCalls.push({ mode: mode ?? 'extract', instruction, schemaKeys: Object.keys(props) });
         if ('reply' in props) {
           if (opts.reply === 'decline' || opts.reply === undefined) {
             return { json: {}, confidence: 0, costUsd: 0 };
