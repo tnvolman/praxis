@@ -55,7 +55,7 @@ export type PlanArg = z.infer<typeof PlanArg>;
 export const PlanStep = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_]*$/),
   tool: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/),
-  args: z.record(PlanArg),
+  args: z.record(z.string(), PlanArg),
   /** Post-condition checked by the kernel after execution. */
   expect: z.string().optional(),
   /** Guard: only scalar handle FACTS and step outputs may appear here. */

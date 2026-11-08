@@ -31,7 +31,7 @@ const ExtractStep = z.object({
   model_class: z.enum(['triage', 'extraction']).default('extraction'),
   input: z.string(),
   schema_key: z.string(),
-  output_schema: z.record(z.object({ type: z.string(), optional: z.boolean().default(false) })),
+  output_schema: z.record(z.string(), z.object({ type: z.string(), optional: z.boolean().default(false) })),
   instruction: z.string(),
   min_confidence: z.number().min(0).max(1).default(0.8),
   on_low_confidence: z.enum(['escalate', 'halt', 'continue']).default('escalate'),
@@ -41,14 +41,14 @@ const DeterministicStep = z.object({
   id: z.string(),
   kind: z.literal('deterministic'),
   fn: z.string(),
-  args: z.record(z.unknown()).default({}),
+  args: z.record(z.string(), z.unknown()).default({}),
 });
 
 const QueryStep = z.object({
   id: z.string(),
   kind: z.literal('query'),
   sql: z.string(),
-  args: z.record(z.unknown()).default({}),
+  args: z.record(z.string(), z.unknown()).default({}),
   on_hit: z.object({ action: z.enum(['halt', 'continue']), notify: z.string().optional() }).optional(),
 });
 
@@ -57,7 +57,7 @@ const ToolStep = z.object({
   kind: z.literal('tool'),
   tool: z.string(),
   resource: z.string(),
-  args: z.record(z.unknown()).default({}),
+  args: z.record(z.string(), z.unknown()).default({}),
   when: z.string().optional(),
   reversible: z.boolean().default(false),
   monetary_usd: z.number().default(0),

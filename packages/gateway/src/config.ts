@@ -32,7 +32,7 @@ const BaselineGrant = z.object({
   verbs: z.array(z.enum(['read', 'write', 'append', 'delete', 'execute', 'send', 'grant']))
     .default(['read']),
   labels: z.array(z.string()).default(['public:*']),
-  budget: Budget.default({}),
+  budget: Budget.prefault({}),
   maxDepth: z.number().int().min(0).max(4).default(1),
 });
 
@@ -47,11 +47,11 @@ const ChannelConfig = z.object({
   /** Unknown senders: ignore entirely, or answer with a minimal isolated session. */
   unknownSenderPolicy: z.enum(['ignore', 'isolated', 'reject_with_notice']).default('ignore'),
   baseline: z.string().default('chat-default'),
-  budget: Budget.default({}),
+  budget: Budget.prefault({}),
   rateLimit: z.object({
     messagesPerMinute: z.number().int().min(1).default(20),
     burst: z.number().int().min(1).default(5),
-  }).default({}),
+  }).prefault({}),
 });
 
 const ToolsConfig = z.object({
@@ -61,14 +61,14 @@ const ToolsConfig = z.object({
     deny: z.array(z.string()).default([]),
     maxFileBytes: z.number().int().default(16 * 1024 * 1024),
     followSymlinks: z.boolean().default(false),
-  }).default({}),
+  }).prefault({}),
   http: z.object({
     enabled: z.boolean().default(false),
     allowHosts: z.array(z.string()).default([]),
     maxRedirects: z.number().int().min(0).max(10).default(3),
     maxBytes: z.number().int().default(8 * 1024 * 1024),
     timeoutMs: z.number().int().default(20_000),
-  }).default({}),
+  }).prefault({}),
   shell: z.object({
     enabled: z.boolean().default(false),
     /**
@@ -82,19 +82,19 @@ const ToolsConfig = z.object({
     /** Working directory. Jail-checked when tools.fs is enabled. */
     cwd: z.string().optional(),
     /** Explicit environment. The daemon's own environment is NOT inherited. */
-    env: z.record(z.string()).default({}),
-  }).default({}),
+    env: z.record(z.string(), z.string()).default({}),
+  }).prefault({}),
   browser: z.object({
     enabled: z.boolean().default(false),
     allowHosts: z.array(z.string()).default([]),
     headless: z.boolean().default(true),
-  }).default({}),
+  }).prefault({}),
   nodes: z.object({
     notify: z.boolean().default(true),
     screenshot: z.boolean().default(false),
     camera: z.boolean().default(false),
     clipboard: z.boolean().default(false),
-  }).default({}),
+  }).prefault({}),
 });
 
 const JobConfig = z.object({
@@ -124,21 +124,21 @@ export const PraxisConfigSchema = z.object({
     allowedOrigins: z.array(z.string()).default([]),
     pairingTtlMs: z.number().int().default(5 * 60_000),
     maxBodyBytes: z.number().int().default(1024 * 1024),
-  }).default({}),
+  }).prefault({}),
   storage: z.object({
     dbPath: z.string().default('~/.praxis/praxis.db'),
     trashDir: z.string().default('~/.praxis/trash'),
-  }).default({}),
-  policy: z.object({ file: z.string().default('policy/default.policy.json') }).default({}),
+  }).prefault({}),
+  policy: z.object({ file: z.string().default('policy/default.policy.json') }).prefault({}),
   baselines: z.array(BaselineGrant).default([]),
   channels: z.array(ChannelConfig).default([]),
-  tools: ToolsConfig.default({}),
+  tools: ToolsConfig.prefault({}),
   jobs: z.array(JobConfig).default([]),
   scheduler: z.object({
     tickMs: z.number().int().min(200).default(1000),
     heartbeatMs: z.number().int().min(1000).default(60_000),
     dailyUsdCap: z.number().min(0).default(5),
-  }).default({}),
+  }).prefault({}),
   models: z.object({
     /** ollama | llamacpp | openai | heuristic */
     backend: z.enum(['ollama', 'llamacpp', 'openai', 'heuristic']).default('ollama'),
@@ -155,12 +155,12 @@ export const PraxisConfigSchema = z.object({
     timeoutMs: z.number().int().min(1000).default(120_000),
     maxRetries: z.number().int().min(0).max(5).default(2),
     allowRemote: z.boolean().default(false),
-  }).default({}),
+  }).prefault({}),
   agent: z.object({
     /** Tool use requires both this and at least one enabled tool. */
     enableTools: z.boolean().default(true),
     maxPlanSteps: z.number().int().min(1).max(32).default(8),
-  }).default({}),
+  }).prefault({}),
 });
 
 export type PraxisConfig = z.infer<typeof PraxisConfigSchema>;

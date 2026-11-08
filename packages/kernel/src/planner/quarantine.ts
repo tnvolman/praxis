@@ -169,27 +169,34 @@ function assertFactsAreScalar(f: Record<string, unknown>): void {
 
 /** Minimal zod -> JSON Schema. Enough for structured-output constrained decoding. */
 export function toJsonSchema(s: z.ZodTypeAny): unknown {
-  const def = s._def as { typeName?: string; [k: string]: unknown };
-  switch (def.typeName) {
-    case 'ZodObject': {
+  const def = s._zod.def as {
+    type: string;
+    element?: z.ZodTypeAny;
+    innerType?: z.ZodTypeAny;
+    entries?: Record<string, string>;
+  };
+  switch (def.type) {
+    case 'object': {
       const shape = (s as z.ZodObject<z.ZodRawShape>).shape;
       const props: Record<string, unknown> = {};
       const required: string[] = [];
       for (const [k, v] of Object.entries(shape)) {
-        props[k] = toJsonSchema(v);
-        if (!v.isOptional()) required.push(k);
+        const field = v as z.ZodTypeAny;
+        props[k] = toJsonSchema(field);
+        if (field._zod.def.type !== 'optional') required.push(k);
       }
       return { type: 'object', properties: props, required, additionalProperties: false };
     }
-    case 'ZodString': return { type: 'string' };
-    case 'ZodNumber': return { type: 'number' };
-    case 'ZodBoolean': return { type: 'boolean' };
-    case 'ZodNull': return { type: 'null' };
-    case 'ZodArray': return { type: 'array', items: toJsonSchema((def['type'] as z.ZodTypeAny)) };
-    case 'ZodEnum': return { type: 'string', enum: def['values'] };
-    case 'ZodOptional':
-    case 'ZodNullable': return toJsonSchema(def['innerType'] as z.ZodTypeAny);
-    case 'ZodEffects': return toJsonSchema(def['schema'] as z.ZodTypeAny);
+    case 'string': return { type: 'string' };
+    case 'number': return { type: 'number' };
+    case 'boolean': return { type: 'boolean' };
+    case 'null': return { type: 'null' };
+    case 'array': return { type: 'array', items: def.element ? toJsonSchema(def.element) : {} };
+    case 'enum': return { type: 'string', enum: Object.values(def.entries ?? {}) };
+    case 'optional':
+    case 'nullable':
+    case 'default':
+    case 'prefault': return def.innerType ? toJsonSchema(def.innerType) : {};
     default: return {};
   }
 }
