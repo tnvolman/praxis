@@ -20,8 +20,8 @@ policy:
 #   planner     holds authority, never sees untrusted text
 models:
   backend: ollama            # ollama | llamacpp | openai | heuristic
-  quarantine: qwen2.5:7b     # small and fast: its job is extraction, not reasoning
-  planner: qwen2.5:14b
+  quarantine: gpt-oss:20b    # reasoning model; extraction is slower, one model loaded
+  planner: gpt-oss:20b
   timeoutMs: 120000
   maxRetries: 2
   allowRemote: false

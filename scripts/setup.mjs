@@ -127,7 +127,7 @@ async function probeModel() {
 if (!(await probeModel())) {
   warn('no local model server reachable');
   say(C.dim('    Praxis will still start and stay secure, but cannot compose replies.'));
-  say(C.dim('    ollama serve && ollama pull qwen2.5:7b && ollama pull qwen2.5:14b'));
+  say(C.dim('    ollama serve && ollama pull gpt-oss:20b'));
   say(C.dim('    or, with no GPU:  node tests/fixtures/fake-model-server.mjs 8099'));
   say(C.dim('                      then set models.backend: llamacpp, baseUrl: http://127.0.0.1:8099'));
 }
