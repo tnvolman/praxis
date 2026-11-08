@@ -21,8 +21,9 @@ replies:
 
 ```bash
 ollama serve
-ollama pull qwen2.5:7b     # quarantine: reads untrusted text, holds no capability
-ollama pull qwen2.5:14b    # planner: holds authority, never sees untrusted text
+ollama pull gpt-oss:20b    # quarantine and planner share one model
+# quarantine: reads untrusted text, holds no capability
+# planner: holds authority, never sees untrusted text
 ```
 
 No GPU? A schema-driven stand-in serves the full loop:

@@ -144,12 +144,13 @@ export const PraxisConfigSchema = z.object({
     backend: z.enum(['ollama', 'llamacpp', 'openai', 'heuristic']).default('ollama'),
     baseUrl: z.string().optional(),
     /**
-     * Reads untrusted text. Holds no capability. A small fast model is the right
-     * choice: its job is extraction against a schema, not reasoning.
+     * Reads untrusted text. Holds no capability. Its job is extraction against
+     * a schema. The default matches the planner (gpt-oss:20b) so only one model
+     * is loaded; extraction is slower because gpt-oss is a reasoning model.
      */
-    quarantine: z.string().default('qwen2.5:7b'),
+    quarantine: z.string().default('gpt-oss:20b'),
     /** Holds authority. Never sees untrusted text. */
-    planner: z.string().default('qwen2.5:14b'),
+    planner: z.string().default('gpt-oss:20b'),
     apiKeyRef: z.string().optional(),
     timeoutMs: z.number().int().min(1000).default(120_000),
     maxRetries: z.number().int().min(0).max(5).default(2),

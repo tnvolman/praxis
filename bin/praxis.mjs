@@ -243,8 +243,8 @@ async init() {
     scheduler: { tickMs: 1000, heartbeatMs: 60000, dailyUsdCap: 2.0 },
     models: {
       backend: 'ollama',
-      quarantine: 'qwen2.5:7b',
-      planner: 'qwen2.5:14b',
+      quarantine: 'gpt-oss:20b',
+      planner: 'gpt-oss:20b',
       allowRemote,
     },
   };
